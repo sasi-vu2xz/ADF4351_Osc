@@ -131,25 +131,3 @@ static inline bool loConfigRecomputeSide(LOConfig &cfg, bool isTx) {
   cfg.magic = LO_CONFIG_MAGIC;
   return ok;
 }
-
-// ---- Tuning-step persistence (separate from LOConfig) -----------------
-// The STEP screen's last-confirmed size (s_stepIndex in oled_menu.h) is
-// stored under its own Preferences key, not inside LOConfig's byte blob
-// above - keeping it independent means a future change to LOConfig's
-// size (which forces loConfigLoad()'s fallback-to-defaults safety net,
-// see the struct's own comment above) never resets the tuning step too,
-// and vice versa.
-static inline uint8_t stepIndexLoad(uint8_t fallback) {
-  Preferences prefs;
-  prefs.begin("lo_cfg", true);
-  uint8_t idx = prefs.getUChar("step_idx", fallback);
-  prefs.end();
-  return idx;
-}
-
-static inline void stepIndexSave(uint8_t idx) {
-  Preferences prefs;
-  prefs.begin("lo_cfg", false);
-  prefs.putUChar("step_idx", idx);
-  prefs.end();
-}
