@@ -176,15 +176,15 @@ static const char *OLED_POWER_LABELS[4] = { "-4dBm", "-1dBm", "+2dBm", "+5dBm" }
 // no field this firmware edits goes anywhere near 10GHz (TUNE_FREQ_MAX_HZ
 // above is 3.00GHz), so a tens-of-GHz step would never move anything
 // perceptibly - not worth a selectable entry.
-static const double DIGIT_STEP_HZ[10] = {
-  1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0,
+static const double DIGIT_STEP_HZ[11] = {
+  1.0, 10.0, 100.0, 1000.0, 10000.0, 50000.0, 100000.0,
   1000000.0, 10000000.0, 100000000.0, 1000000000.0
 };
-static const char *DIGIT_PLACE_LABELS[10] = {
-  "1Hz", "10Hz", "100Hz", "1kHz", "10kHz", "100kHz",
+static const char *DIGIT_PLACE_LABELS[11] = {
+  "1Hz", "10Hz", "100Hz", "1kHz", "10kHz", "50kHz", "100kHz",
   "1MHz", "10MHz", "100MHz", "1GHz"
 };
-#define STEP_COUNT   10
+#define STEP_COUNT   11
 // NOTE on real-world resolution limits, read before relying on the
 // finest places (1Hz/10Hz/100Hz):
 //  - LOConfig stores frequency as `double` (see lo_config.h), which has
@@ -305,41 +305,29 @@ static void IRAM_ATTR oledEncIsr() {
   s_encPrevState = state;
 }
 
-// ---- TEMPORARY DEBUG: logs raw quadrature edge counts to Serial so we
-// can see exactly how many edges this specific encoder produces per
-// physical detent - the code below assumes 4 (a standard quadrature
-// encoder), dividing the raw accumulator by 4 to get "one click". If
-// the real hardware produces a different number (e.g. 1 or 2 due to
-// how its contacts are built, or edges get lost/cancelled to contact
-// bounce), turning it one physical click won't reliably add up to a
-// clean multiple of 4, and a logical detent will only fire every few
-// physical turns - exactly the "needs ~5 clicks" symptom reported.
-// Remove this whole block (and the two debug lines in
-// oledEncoderDelta() below) once the real edges-per-detent count is
-// known and, if needed, the "/ 4" divisor is corrected to match.
-static int8_t s_dbgLastAccum = 0;
-
 // Returns whole detents moved since the last call (can be negative),
 // keeping any leftover quarter-steps for next time.
-static int8_t oledEncoderDelta() {
-  noInterrupts();
-  int8_t accum = s_encAccum;
-  interrupts();
-  if (accum != s_dbgLastAccum) {
-    Serial.printf("[ENC-DEBUG] raw accum=%d (was %d)\n", accum, s_dbgLastAccum);
-    s_dbgLastAccum = accum;
-  }
-  int8_t detents = accum / 4;
-  if (detents != 0) {
-    noInterrupts();
-    s_encAccum -= detents * 4;
-    interrupts();
-    s_dbgLastAccum = 0;
-    Serial.printf("[ENC-DEBUG] -> logical detent(s) fired: %d\n", detents);
-  }
-  return detents;
-}
+static int8_t s_dbgLastAccum = 0;
 
+static int8_t oledEncoderDelta() {
+    noInterrupts();
+      int8_t accum = s_encAccum;
+        interrupts();
+          if (accum != s_dbgLastAccum) {
+                Serial.printf("[ENC-DEBUG] raw accum=%d (was %d)\n", accum, s_dbgLastAccum);
+                    s_dbgLastAccum = accum;
+          }
+            int8_t detents = accum / 4;
+              if (detents != 0) {
+                    noInterrupts();
+                        s_encAccum -= detents * 4;
+                            interrupts();
+                                s_dbgLastAccum = 0;
+                                    Serial.printf("[ENC-DEBUG] -> logical detent(s) fired: %d\n", detents);
+              }
+                return detents;
+}
+              
 // ---- Push switch: non-blocking debounce + short/long classification --
 enum BtnEvent { BTN_NONE, BTN_SHORT, BTN_LONG };
 
@@ -412,8 +400,10 @@ static uint8_t       s_menuIndex = 0;
 static MenuState     s_state = ST_RUN;
 // Which step size RUN-screen rotation currently uses - index into
 // DIGIT_STEP_HZ/DIGIT_PLACE_LABELS, set by the STEP screen below.
-// Defaults to 0 (1Hz) on boot, per spec.
-static uint8_t       s_stepIndex = 0;
+// Defaults to 5 (50kHz) on boot, per spec - this is a RAM-only default
+// (never persisted to flash), so every power-up starts here regardless
+// of whatever step was last selected on the STEP screen.
+static uint8_t       s_stepIndex = 5;
 static unsigned long s_lastActivityMs = 0;
 static bool          s_dirty = true;       // forces first draw
 static uint8_t       s_ledPin = 0;
@@ -971,7 +961,13 @@ static bool oledMenuInit(uint8_t ledPin) {
     g_lcd->setCursor(0, 1);
     g_lcd->print(F("starting..."));
   }
-  return s_dispType != DISP_NONE;
+// Restore whatever tuning step was last confirmed on the STEP screen
+  // (see stepIndexSave() in lo_config.h) - falls back to s_stepIndex's
+  // own compiled-in default (set above) if nothing has been saved yet.
+  s_stepIndex = stepIndexLoad(s_stepIndex);
+  if (s_stepIndex >= STEP_COUNT) s_stepIndex = STEP_COUNT - 1;
+
+    return s_dispType != DISP_NONE;
 }
 
 // ---- Per-loop update ---------------------------------------------------
@@ -1045,6 +1041,12 @@ static void oledMenuLoop(LOConfig &cfg, int pttLevel, bool apRunning, const Stri
         if (loConfigRecomputeSide(cfg, txActive)) {
           loConfigSave(cfg);
           adfWriteAllRegisters(txActive ? cfg.tx_regs : cfg.rx_regs);
+          // Debug visibility on the bench: print the RX_LO frequency to
+// Serial on every single tuning detent, whichever side (TX or
+// RX) was actually being adjusted - so RX_LO's current value
+// is always visible on the Serial Monitor without needing the
+// display in view.
+Serial.printf("[TUNE] RX frequency: %.6f MHz\n", cfg.rx_freq_mhz);
         } else {
           *target = prev;
           loConfigRecomputeSide(cfg, txActive);  // restore valid registers for prev
@@ -1092,59 +1094,63 @@ static void oledMenuLoop(LOConfig &cfg, int pttLevel, bool apRunning, const Stri
       return;
     }
 
-    case ST_STEP: {
-      // Ticks the value's blink on a fixed timer regardless of
-      // encoder/button activity - otherwise nothing would force a
-      // redraw while just sitting here deciding on a size.
-      if (now - s_valueBlinkMs >= VALUE_BLINK_MS) {
-        s_valueBlinkMs = now;
-        s_valueBlinkOn = !s_valueBlinkOn;
-        s_dirty = true;
-      }
+case ST_STEP: {
+  // Ticks the value's blink on a fixed timer regardless of
+  // encoder/button activity - otherwise nothing would force a
+  // redraw while just sitting here deciding on a size.
+  if (now - s_valueBlinkMs >= VALUE_BLINK_MS) {
+    s_valueBlinkMs = now;
+    s_valueBlinkOn = !s_valueBlinkOn;
+    s_dirty = true;
+  }
 
-      if (delta != 0) {
-        int16_t d = (int16_t)s_stepIndex + delta;
-        if (d < 0) d = 0;
-        if (d > STEP_COUNT - 1) d = STEP_COUNT - 1;
-        s_stepIndex = (uint8_t)d;
-        s_lastActivityMs = now;
-        s_dirty = true;
-      }
+  if (delta != 0) {
+    int16_t d = (int16_t)s_stepIndex + delta;
+    if (d < 0) d = 0;
+    if (d > STEP_COUNT - 1) d = STEP_COUNT - 1;
+    s_stepIndex = (uint8_t)d;
+    s_lastActivityMs = now;
+    s_dirty = true;
+  }
 
-      if (btn == BTN_SHORT) {
-        // Confirm the step shown and return to the MENU list (not all
-        // the way out to RUN) - nothing else changes here, s_stepIndex
-        // is already set above. Lets you set one item then immediately
-        // check/adjust another without re-doing the hold gesture; MENU
-        // itself is how you actually leave (its own Exit item, or its
-        // timeout). btn == BTN_LONG is reserved for a future use - no-op
-        // for now.
-        // Returns immediately (same reasoning as RUN's own stepHeld
-        // handling above): without this, the dispDrawStep() call just
-        // below would still run this same pass since s_dirty is now
-        // true, clearing it right back to false before ST_MENU's own
-        // case ever gets a turn to draw.
-        s_state = ST_MENU;
-        s_lastActivityMs = now;
-        s_dirty = true;
-        return;
-      }
+  if (btn == BTN_SHORT) {
+    // Persist the confirmed step to flash (separate key from LOConfig,
+    // see stepIndexSave() in lo_config.h) so the STEP screen - and
+    // RUN-screen tuning's grid size - comes back up at whatever step was
+    // last confirmed here, not always back at the compiled-in default.
+    stepIndexSave(s_stepIndex);
+    // Confirm the step shown and return to the MENU list (not all
+    // the way out to RUN) - nothing else changes here, s_stepIndex
+    // is already set above. Lets you set one item then immediately
+    // check/adjust another without re-doing the hold gesture; MENU
+    // itself is how you actually leave (its own Exit item, or its
+    // timeout). btn == BTN_LONG is reserved for a future use - no-op
+    // for now.
+    // Returns immediately (same reasoning as RUN's own stepHeld
+    // handling above): without this, the dispDrawStep() call just
+    // below would still run this same pass since s_dirty is now
+    // true, clearing it right back to false before ST_MENU's own
+    // case ever gets a turn to draw.
+    s_state = ST_MENU;
+    s_lastActivityMs = now;
+    s_dirty = true;
+    return;
+  }
 
-      if (now - s_lastActivityMs > MENU_TIMEOUT_MS) {
-        // No activity - fall back to MENU (same effect as a confirm),
-        // keeping whatever step was already selected. Not RUN directly:
-        // MENU has its own timeout, so total idle time still eventually
-        // lands back on RUN, just via the list rather than skipping it.
-        s_state = ST_MENU;
-        s_lastActivityMs = now;
-        s_dirty = true;
-        return;
-      }
+  if (now - s_lastActivityMs > MENU_TIMEOUT_MS) {
+    // No activity - fall back to MENU (same effect as a confirm),
+    // keeping whatever step was already selected. Not RUN directly:
+    // MENU has its own timeout, so total idle time still eventually
+    // lands back on RUN, just via the list rather than skipping it.
+    s_state = ST_MENU;
+    s_lastActivityMs = now;
+    s_dirty = true;
+    return;
+  }
 
-      if (s_dirty) { dispDrawStep(); s_dirty = false; }
-      return;
-    }
-
+  if (s_dirty) { dispDrawStep(); s_dirty = false; }
+  return;
+}
     case ST_TXFREQ: {
       // Same grid-snap tuning mechanics as ST_RUN's own rotation
       // handling above (identical math, identical immediate recompute/

@@ -9,7 +9,14 @@
 #include <Preferences.h>
 #include "adf4351.h"
 
-#define LO_CONFIG_MAGIC 0x41444631UL  // 'ADF1'
+// Bumped from 0x41444631 ('ADF1') to 'ADF2' - this is deliberate, not a
+// version mistake: it makes the board's existing saved flash config
+// (RX_LO=711MHz/-1dBm from earlier testing) read back as a magic
+// mismatch on the next boot, so loConfigLoad() falls back to
+// loConfigDefaults() just once and picks up the new 435MHz/+5dBm RX_LO
+// defaults below - otherwise the old saved values would keep loading
+// and the new defaults would never actually take effect on this board.
+#define LO_CONFIG_MAGIC 0x41444632UL  // 'ADF2'
 
 // Converts a MHz value (double) to whole Hz (uint32_t) WITHOUT ever
 // routing through a 32-bit *signed* cast. `(uint32_t)(someDouble)`
@@ -53,16 +60,16 @@ struct LOConfig {
   uint32_t rx_regs[6];
 };
 
-// Sensible factory defaults: 10m-band pair (28.5 MHz IF), 25 MHz
-// reference, -1dBm on both outputs - used only if nothing has been
-// saved to flash yet (first boot).
+// Sensible factory defaults: 25 MHz reference, RX_LO at 435MHz/+5dBm
+// for bench testing (TX_LO left at its prior default) - used only if
+// nothing has been saved to flash yet (first boot).
 static inline void loConfigDefaults(LOConfig &cfg) {
   cfg.magic = LO_CONFIG_MAGIC;
   cfg.tx_freq_mhz = 2371.5f;
-  cfg.rx_freq_mhz = 711.0f;
+  cfg.rx_freq_mhz = 435.0f;
   cfg.ref_freq_mhz = 25.0f;
   cfg.tx_power = 1;
-  cfg.rx_power = 1;
+  cfg.rx_power = 3;  // +5dBm (0=-4dBm, 1=-1dBm, 2=+2dBm, 3=+5dBm)
   uint32_t refin_hz = hzFromMhz(cfg.ref_freq_mhz);
   adfComputeRegisters(refin_hz, hzFromMhz(cfg.tx_freq_mhz),
                        cfg.tx_power, true, 0, false, cfg.tx_regs);
@@ -123,4 +130,26 @@ static inline bool loConfigRecomputeSide(LOConfig &cfg, bool isTx) {
   }
   cfg.magic = LO_CONFIG_MAGIC;
   return ok;
+}
+
+// ---- Tuning-step persistence (separate from LOConfig) -----------------
+// The STEP screen's last-confirmed size (s_stepIndex in oled_menu.h) is
+// stored under its own Preferences key, not inside LOConfig's byte blob
+// above - keeping it independent means a future change to LOConfig's
+// size (which forces loConfigLoad()'s fallback-to-defaults safety net,
+// see the struct's own comment above) never resets the tuning step too,
+// and vice versa.
+static inline uint8_t stepIndexLoad(uint8_t fallback) {
+  Preferences prefs;
+  prefs.begin("lo_cfg", true);
+  uint8_t idx = prefs.getUChar("step_idx", fallback);
+  prefs.end();
+  return idx;
+}
+
+static inline void stepIndexSave(uint8_t idx) {
+  Preferences prefs;
+  prefs.begin("lo_cfg", false);
+  prefs.putUChar("step_idx", idx);
+  prefs.end();
 }
