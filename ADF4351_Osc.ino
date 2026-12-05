@@ -267,7 +267,7 @@ void setup() {
   digitalWrite(PIN_LED_STATUS, LOW);
 
   // Sample the rotary encoder's push switch (PIN_ENC_SW, defined in
-  // oled_menu.h) early - before the 500ms OCXO delay below, and before
+    // oled_menu.h) early - before the 500ms OCXO delay below, and before
   // oledMenuInit() re-configures this same pin for its own normal use
   // - so holding it down WHILE POWERING UP the board is what's
   // detected, not a press made later once the board's already running
@@ -309,17 +309,17 @@ void setup() {
     return;  // skip the rest of setup() entirely - no synth/PTT setup
   }
 
-  // Let the OCXO and the ADF4351's own PLL settle before the first
+// Let the OCXO and the ADF4351's own PLL settle before the first
   // register write. On cold power-up the OCXO reference isn't
-  // instantly at frequency/amplitude, and the ADF4351's internal PLL
-  // needs its own lock time - programming it immediately against a
-  // reference that's still settling risks an initial lock onto the
-  // wrong point, or failing to lock at all. Back to 5s (from a 500ms
-  // trial that turned out too short - PLL wasn't reliably locking
-  // right after power-up) to give the OCXO a proper warm-up window
-  // before the first write.
-  Serial.println(F("Waiting 5s for OCXO/PLL to settle before first tune..."));
-  delay(5000);
+    // instantly at frequency/amplitude, and the ADF4351's internal PLL
+      // needs its own lock time - programming it immediately against a
+        // reference that's still settling risks an initial lock onto the
+          // wrong point, or failing to lock at all. Back to 5s (from a 500ms
+            // trial that turned out too short - PLL wasn't reliably locking
+              // right after power-up) to give the OCXO a proper warm-up window
+                // before the first write.
+                  Serial.println(F("Waiting 5s for OCXO/PLL to settle before first tune..."));
+                    delay(5000);
 
   adfBusInit();
 
@@ -328,8 +328,7 @@ void setup() {
 
   g_lastPtt = digitalRead(PIN_PTT);
   applyPttState(g_lastPtt);
-
-  bool dispOk = oledMenuInit(PIN_LED_STATUS);
+bool dispOk = oledMenuInit(PIN_LED_STATUS);
   Serial.println(dispOk ? F("Display found and initialised (OLED or 16x2 LCD, auto-detected)")
                          : F("NO display found on I2C bus - check wiring/address"));
 

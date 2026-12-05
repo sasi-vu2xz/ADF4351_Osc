@@ -927,8 +927,7 @@ static bool oledMenuInit(uint8_t ledPin) {
   attachInterrupt(digitalPinToInterrupt(PIN_ENC_B), oledEncIsr, CHANGE);
 
   Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
-
-  if (i2cPingAddr(OLED_ADDR_A) || i2cPingAddr(OLED_ADDR_B)) {
+if (i2cPingAddr(OLED_ADDR_A) || i2cPingAddr(OLED_ADDR_B)) {
     uint8_t addr = i2cPingAddr(OLED_ADDR_A) ? OLED_ADDR_A : OLED_ADDR_B;
     if (g_oled.begin(SSD1306_SWITCHCAPVCC, addr)) {
       s_dispType = DISP_OLED;
@@ -940,9 +939,9 @@ static bool oledMenuInit(uint8_t ledPin) {
     else if (i2cPingAddr(LCD_ADDR_B)) lcdAddr = LCD_ADDR_B;
     if (lcdAddr != 0) {
       g_lcd = new LiquidCrystal_I2C(lcdAddr, LCD_COLS, LCD_ROWS);
-      g_lcd->init();
-      g_lcd->backlight();
-      s_dispType = DISP_LCD1602;
+            g_lcd->init();
+            g_lcd->backlight();
+            s_dispType = DISP_LCD1602;
     }
   }
 
@@ -961,11 +960,11 @@ static bool oledMenuInit(uint8_t ledPin) {
     g_lcd->setCursor(0, 1);
     g_lcd->print(F("starting..."));
   }
-// Restore whatever tuning step was last confirmed on the STEP screen
+  // Restore whatever tuning step was last confirmed on the STEP screen
   // (see stepIndexSave() in lo_config.h) - falls back to s_stepIndex's
   // own compiled-in default (set above) if nothing has been saved yet.
   s_stepIndex = stepIndexLoad(s_stepIndex);
-  if (s_stepIndex >= STEP_COUNT) s_stepIndex = STEP_COUNT - 1;
+if (s_stepIndex >= STEP_COUNT) s_stepIndex = STEP_COUNT - 1;
 
     return s_dispType != DISP_NONE;
 }
